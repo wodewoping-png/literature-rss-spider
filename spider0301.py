@@ -161,6 +161,12 @@ CROSSREF_FALLBACK_FEEDS = {
         "doi_prefix": "10.1073/",
         "source_suffix": "",
     },
+    "https://iopscience.iop.org/journal/rss/0029-5515": {
+        "issn": "0029-5515",
+        "journal": "Nuclear Fusion",
+        "doi_prefix": "10.1088/",
+        "source_suffix": "",
+    },
     "https://onlinelibrary.wiley.com/feed/15213773/most-recent": {
         "issn": "1521-3773",
         "journal": "Angewandte Chemie International Edition",

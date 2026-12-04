@@ -28,6 +28,7 @@ RSC_FALLBACKS = {
     "http://feeds.rsc.org/rss/ee": "1754-5692",
 }
 EXPLICIT_FALLBACKS = {
+    "https://iopscience.iop.org/journal/rss/0029-5515": ("0029-5515", "10.1088"),
     "https://onlinelibrary.wiley.com/feed/15213773/most-recent": ("1521-3773", "10.1002"),
     "https://advanced.onlinelibrary.wiley.com/feed/16146840/most-recent": ("1614-6840", "10.1002"),
     "https://advanced.onlinelibrary.wiley.com/feed/15214095/most-recent": ("1521-4095", "10.1002"),
@@ -132,6 +133,25 @@ def crossref_available(prefix: str = "") -> tuple[bool, str]:
     return False, f"Crossref API failed after 3 attempts: {last_error}"
 
 
+def nuclear_fusion_fallback() -> tuple[bool, str]:
+    # A working /works endpoint alone doesn't prove this journal is readable.
+    try:
+        response = requests.get(
+            "https://api.crossref.org/journals/0029-5515/works",
+            params={"filter": "type:journal-article", "rows": 1, "sort": "published",
+                    "order": "desc", "select": "ISSN,DOI"},
+            headers=CROSSREF_HEADERS, timeout=30,
+        )
+        response.raise_for_status()
+        items = response.json()["message"]["items"]
+        if any("0029-5515" in (x.get("ISSN") or []) and
+               str(x.get("DOI", "")).lower().startswith("10.1088/") for x in items):
+            return True, "Nuclear Fusion ISSN and DOI verified via Crossref"
+        return False, "Crossref returned no matching Nuclear Fusion article"
+    except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+        return False, f"Nuclear Fusion Crossref probe failed: {exc}"
+
+
 def rsc_crossref_recent(issn: str, end_date: date) -> tuple[bool, str]:
     start_date = end_date - timedelta(days=14)
     last_error = ""
@@ -221,6 +241,8 @@ def check_one(
             normalized = url.rstrip("/").lower()
             if normalized in RSC_FALLBACKS:
                 available, fallback_note = rsc_crossref_recent(RSC_FALLBACKS[normalized], end_date)
+            elif fallback_issn(url) == "0029-5515":
+                available, fallback_note = nuclear_fusion_fallback()
             else:
                 available, fallback_note = (
                     fallback_status[prefix]

@@ -41,6 +41,7 @@ except ModuleNotFoundError:  # Direct execution: python scripts/check_....py
 # this compact list independently audits what the fallback discovery channel
 # should have contributed during the prior week.
 SOURCES = (
+    ("0029-5515", "Nuclear Fusion", "10.1088/"),
     ("0009-2665", "Chemical Reviews", "10.1021/"),
     ("2380-8195", "ACS Energy Letters", "10.1021/"),
     ("0002-7863", "Journal of the American Chemical Society", "10.1021/"),

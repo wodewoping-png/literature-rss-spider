@@ -26,6 +26,24 @@ def write_rows(path, rows):
 
 
 class PublisherCoverageTests(unittest.TestCase):
+    def test_blocked_iop_checks_journal_not_global_crossref(self):
+        url = "https://iopscience.iop.org/journal/rss/0029-5515"
+        for issn, doi, expected in [
+            ("0029-5515", "10.1088/test", "fallback_ok"),
+            ("9999-9999", "10.1088/test", "unhealthy"),
+            ("0029-5515", "", "unhealthy"),
+        ]:
+            with self.subTest(issn=issn, doi=doi), patch.object(
+                feeds, "fetch_feed", return_value=([], url, "HTTP 403")
+            ), patch.object(feeds.requests, "get") as get:
+                get.return_value.json.return_value = {"message": {"items": [
+                    {"ISSN": [issn], "DOI": doi}
+                ]}}
+                result = feeds.check_one(url, date(2026, 12, 3),
+                                         {"10.1088": (True, "global API up")})
+                self.assertEqual(result["status"], expected)
+                self.assertIn("/journals/0029-5515/works", get.call_args.args[0])
+
     def test_missing_date_is_backfilled_before_publisher_repair(self):
         workflow = yaml.safe_load(
             (ROOT / ".github/workflows/daily_gap_backfill.yaml").read_text()
