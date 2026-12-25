@@ -3,6 +3,11 @@
 Standard library only: this runs before dependency installation in Actions.
 The switch date applies to automated selection; explicit CLI inputs can test
 historical data without reclassifying the historical production files.
+
+Select the OLDEST stale input first. Selecting newest-first can permanently
+starve older daily workbooks when a later source is already current; the weekly
+gate then waits forever for the stale day while daily runs keep choosing newer
+files. Oldest-first makes each successful run drain the backlog in order.
 """
 from __future__ import annotations
 
@@ -40,7 +45,7 @@ def workbook_current(source: Path, output: Path, markers: dict[str, str]) -> boo
         with zipfile.ZipFile(output) as workbook:
             metadata = workbook.read("docProps/core.xml").decode("utf-8")
         expected = {**markers, "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
-        return all(re.search(r"\b" + re.escape(key + "=" + value) + r"(?=[;\s<]|$)", metadata)
+        return all(re.search(r"\\b" + re.escape(key + "=" + value) + r"(?=[;\\s<]|$)", metadata)
                    for key, value in expected.items())
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return False
@@ -50,8 +55,9 @@ def select_pending(root: Path, start_date: str = START_DATE, force: bool = False
                    today: str | None = None) -> tuple[Path, Path] | None:
     today = today or datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
     markers = expected_markers(root)
-    for source in sorted((root / "output").glob("news_with_abstract_*.csv"), reverse=True):
-        match = re.fullmatch(r"news_with_abstract_(\d{4}-\d{2}-\d{2})\.csv", source.name)
+    sources = sorted((root / "output").glob("news_with_abstract_*.csv"))
+    for source in sources:
+        match = re.fullmatch(r"news_with_abstract_(\\d{4}-\\d{2}-\\d{2})\\.csv", source.name)
         if not match or not start_date <= match[1] <= today:
             continue
         output = root / "output/daily_classified" / f"{source.stem}_zai_classified.xlsx"
@@ -68,8 +74,8 @@ def main():
               "check": str(bool(selected) or os.getenv("CHECK_WHEN_IDLE") == "true").lower()}
     if selected:
         result.update(input=str(selected[0].relative_to(root)), output=str(selected[1].relative_to(root)))
-    print(f"[industry] pending: {result.get('input', 'none')}; automatic cutover {START_DATE} (Asia/Shanghai)")
-    content = "".join(f"{k}={v}\n" for k, v in result.items())
+    print(f"[industry] oldest pending: {result.get('input', 'none')}; automatic cutover {START_DATE} (Asia/Shanghai)")
+    content = "".join(f"{k}={v}\\n" for k, v in result.items())
     if os.getenv("GITHUB_OUTPUT"):
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
             stream.write(content)
