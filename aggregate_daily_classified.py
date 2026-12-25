@@ -8,6 +8,11 @@ are retained atomically; historical topical reports keep their old behavior.
 from __future__ import annotations
 
 import argparse
+import zipfile
+import xml.etree.ElementTree as ET
+from tempfile import TemporaryDirectory
+
+from openpyxl import load_workbook
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -23,7 +28,7 @@ from classify_weekly_onefile import (
     write_grouped_xlsx,
 )
 from industry_classification import (
-    SCHEMA_VERSION, DEFAULT_TAXONOMY, Taxonomy, apply_decision,
+    ROOTS, EXCLUDED_SHEET, SCHEMA_VERSION, DEFAULT_TAXONOMY, Taxonomy, apply_decision,
     deduplicate_records, write_industry_workbook,
 )
 
@@ -111,6 +116,36 @@ def merge_daily_frames(frames: Sequence[pd.DataFrame], ordered_categories: Seque
     return pd.DataFrame(rows, columns=combined.columns).fillna("")
 
 
+def validate_weekly(path, expected_rows, industry):
+    with zipfile.ZipFile(path) as archive:
+        bad = archive.testzip()
+        if bad:
+            raise ValueError(f"CRC failure: {bad}")
+        for name in archive.namelist():
+            if name.endswith((".xml", ".rels")):
+                ET.fromstring(archive.read(name))
+
+    book = load_workbook(path)
+    try:
+        raw = book["ALL"]
+        if not {"title", "doi"} <= {c.value for c in raw[1]}:
+            raise ValueError("Missing ALL columns")
+        if not expected_rows or raw.max_row - 1 != expected_rows:
+            raise ValueError(f"Unexpected ALL count: {raw.max_row - 1} vs {expected_rows}")
+        if industry:
+            groups = (*ROOTS, EXCLUDED_SHEET)
+            if set(book.sheetnames) != {"分类概览", "ALL", *groups}:
+                raise ValueError(f"Unexpected sheets: {book.sheetnames}")
+            totals = dict(book["分类概览"].iter_rows(min_row=2, max_row=2 + len(groups), values_only=True))
+            counts = {name: book[name].max_row - 1 for name in groups}
+            if (sum(counts.values()) != expected_rows or totals.get("去重后总篇数") != expected_rows
+                    or any(totals.get(k) != v for k, v in counts.items())):
+                raise ValueError(f"Inconsistent category counts: {counts}")
+        print(f"[weekly] validated {len(book.sheetnames)} sheets, {expected_rows} papers")
+    finally:
+        book.close()
+
+
 def aggregate_daily_workbooks(
     input_dir: Path,
     output_dir: Path,
@@ -137,14 +172,27 @@ def aggregate_daily_workbooks(
         print(f"[weekly] read {len(frame)} rows from {path.name}", flush=True)
 
     merged = merge_daily_frames(frames, ordered_categories)
-    if (merged.get("classification_schema", pd.Series(dtype=str)) == SCHEMA_VERSION).any():
-        write_industry_workbook(merged.to_dict(orient="records"), output_path,
-                                Taxonomy(DEFAULT_TAXONOMY), source_name=";".join(p.name for p in files),
-                                input_count=sum(len(f) for f in frames))
-    else:
-        labels_list = [_labels(value) for value in merged.get("categories", pd.Series(dtype=str)).tolist()]
-        write_grouped_xlsx(merged, labels_list, ordered_categories,
-                           still_missing_ids=[], output_xlsx=str(output_path))
+    industry = (merged.get("classification_schema", pd.Series(dtype=str)) == SCHEMA_VERSION).any()
+    for attempt in range(2):
+        with TemporaryDirectory(dir=output_dir) as staging:
+            candidate = Path(staging) / output_path.name
+            try:
+                if industry:
+                    write_industry_workbook(merged.to_dict(orient="records"), candidate,
+                                            Taxonomy(DEFAULT_TAXONOMY), source_name=";".join(p.name for p in files),
+                                            input_count=sum(len(f) for f in frames))
+                else:
+                    labels_list = [_labels(value) for value in merged.get("categories", pd.Series(dtype=str)).tolist()]
+                    write_grouped_xlsx(merged, labels_list, ordered_categories,
+                                       still_missing_ids=[], output_xlsx=str(candidate))
+                validate_weekly(candidate, len(merged), industry)
+            except Exception as exc:
+                if attempt:
+                    raise
+                print(f"[weekly] export/check failed: {exc}; regenerating once", flush=True)
+                continue
+            candidate.replace(output_path)
+            break
     print(f"[weekly] merged {len(files)} daily files into {len(merged)} unique papers: {output_path}", flush=True)
     return output_path
 

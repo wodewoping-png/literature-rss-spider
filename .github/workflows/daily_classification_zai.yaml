@@ -202,3 +202,6 @@ jobs:
           git fetch origin main
           git pull --rebase origin main
           git push origin HEAD:main
+          report="output/weekly_classified/weekly_daily_classified_${{ steps.weekly_gate.outputs.end_date }}.xlsx"
+          test -s "$report"
+          echo "[下载周分类 Excel 原件](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git rev-parse HEAD)/$report)" >> "$GITHUB_STEP_SUMMARY"
