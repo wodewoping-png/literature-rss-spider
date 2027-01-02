@@ -53,9 +53,15 @@ class ArticleLinks(HTMLParser):
         if tag.lower() != "a":
             return
         href = dict(attrs).get("href", "")
-        match = re.search(r"/articles/(10\.\d{4,9}/[^/?#\"'<>]+)", href, re.I)
-        if match:
-            self.links.add(normalize_doi(match.group(1)))
+        match = re.search(r"/articles/([^/?#\"'<>]+)", href, re.I)
+        if not match:
+            return
+        article_id = match.group(1)
+        doi = normalize_doi(article_id)
+        if not doi and re.fullmatch(r"s[0-9a-z-]+", article_id, re.I):
+            doi = normalize_doi("10.1038/" + article_id)
+        if doi.startswith("10.1038/"):
+            self.links.add(doi)
 
 
 class MetaTags(HTMLParser):
