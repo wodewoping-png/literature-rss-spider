@@ -79,11 +79,11 @@ class MetaTags(HTMLParser):
             self.meta[key] = html.unescape(value).strip()
 
 
-def request(url, params=None):
+def request(url, params=None, headers=None):
     last = ""
     for attempt in range(1, 4):
         try:
-            response = requests.get(url, params=params, headers=HEADERS, timeout=35)
+            response = requests.get(url, params=params, headers=headers or HEADERS, timeout=35)
             response.raise_for_status()
             return response
         except Exception as exc:
@@ -134,7 +134,7 @@ def website_dois(slug: str, start: date, end: date):
 
 
 def crossref_record(doi: str, journal_slug: str):
-    response = request(f"https://api.crossref.org/works/{doi}", params=None)
+    response = request(f"https://api.crossref.org/works/{doi}", params=None, headers=CROSSREF_HEADERS)
     message = response.json().get("message", {})
     title_value = message.get("title") or []
     title = clean_text(title_value[0] if isinstance(title_value, list) and title_value else title_value)
