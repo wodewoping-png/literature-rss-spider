@@ -173,8 +173,6 @@ jobs:
           (steps.nature_repair.outcome == 'failure' ||
            steps.nature_repair.outputs.missing_count != '0' ||
            steps.nature_website.outcome == 'failure' ||
-           steps.nature_website.outputs.website_missing_count != '0' ||
-           steps.nature_website.outcome == 'failure' ||
            steps.nature_website.outputs.website_missing_count != '0')
         env:
           DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK || secrets.DINGTALK_WEBHOOK_URL }}
@@ -428,6 +426,8 @@ jobs:
            steps.backfill.outputs.failed_dates != '' ||
            steps.nature_repair.outcome == 'failure' ||
            steps.nature_repair.outputs.missing_count != '0' ||
+           steps.nature_website.outcome == 'failure' ||
+           steps.nature_website.outputs.website_missing_count != '0' ||
            steps.rsc_repair.outcome == 'failure' ||
            steps.rsc_repair.outputs.missing_count != '0' ||
            steps.rsc_repair.outputs.invalid_count != '0' ||
@@ -477,6 +477,8 @@ jobs:
           (steps.backfill.outputs.failed_dates != '' ||
            steps.nature_repair.outcome == 'failure' ||
            steps.nature_repair.outputs.missing_count != '0' ||
+           steps.nature_website.outcome == 'failure' ||
+           steps.nature_website.outputs.website_missing_count != '0' ||
            steps.rsc_repair.outcome == 'failure' ||
            steps.rsc_repair.outputs.missing_count != '0' ||
            steps.rsc_repair.outputs.invalid_count != '0' ||
