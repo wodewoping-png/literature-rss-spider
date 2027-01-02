@@ -12,6 +12,7 @@ on:
       - "scripts/check_crossref_fallback_sources.py"
       - "scripts/check_feed_endpoints.py"
       - "scripts/check_nature_sustainability.py"
+      - "scripts/check_nature_website_coverage.py"
       - "scripts/send_dingtalk_alert.py"
       - "spider0301.py"
       - "feeds1211.txt"
@@ -149,13 +150,32 @@ jobs:
             --github-output "$GITHUB_OUTPUT" \
             --fail-on-missing
 
+      - name: Verify Nature website article listings and repair RSS omissions
+        id: nature_website
+        continue-on-error: true
+        env:
+          END_DATE: ${{ github.event.inputs.end_date }}
+        run: |
+          end_date="${END_DATE:-$(date -u -d 'yesterday' +'%Y-%m-%d')}"
+          start_date="$(date -u -d "$end_date - 6 days" +'%Y-%m-%d')"
+          python scripts/check_nature_website_coverage.py \
+            --start-date "$start_date" \
+            --end-date "$end_date" \
+            --repair-date "$end_date" \
+            --github-output "$GITHUB_OUTPUT" \
+            --fail-on-missing
+
       - name: Send high-priority Nature omission alert
         id: nature_priority_alert
         continue-on-error: true
         if: >-
           always() &&
           (steps.nature_repair.outcome == 'failure' ||
-           steps.nature_repair.outputs.missing_count != '0')
+           steps.nature_repair.outputs.missing_count != '0' ||
+           steps.nature_website.outcome == 'failure' ||
+           steps.nature_website.outputs.website_missing_count != '0' ||
+           steps.nature_website.outcome == 'failure' ||
+           steps.nature_website.outputs.website_missing_count != '0')
         env:
           DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK || secrets.DINGTALK_WEBHOOK_URL }}
           DINGTALK_ACCESS_TOKEN: ${{ secrets.DINGTALK_ACCESS_TOKEN || secrets.DINGTALK_TOKEN }}
@@ -165,11 +185,13 @@ jobs:
           NATURE_JOURNALS: ${{ steps.nature_source.outputs.missing_journals }}
           NATURE_SAMPLE: ${{ steps.nature_repair.outputs.missing_sample || steps.nature_source.outputs.missing_sample }}
           NATURE_ERROR: ${{ steps.nature_repair.outputs.error || steps.nature_source.outputs.error }}
+          NATURE_WEBSITE_MISSING: ${{ steps.nature_website.outputs.website_missing_dois }}
+          NATURE_WEBSITE_ERROR: ${{ steps.nature_website.outputs.website_error }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: >-
           python scripts/send_dingtalk_alert.py
           --title "HIGH PRIORITY - Nature journal omission alert"
-          --message "repository=${GITHUB_REPOSITORY}; initially_missing=${NATURE_INITIAL_MISSING:-unknown}; remaining_after_repair=${NATURE_REMAINING:-unknown}; journals=${NATURE_JOURNALS:-unknown}; sample=${NATURE_SAMPLE:-none}; error=${NATURE_ERROR:-none}; run=${RUN_URL}"
+          --message "repository=${GITHUB_REPOSITORY}; initially_missing=${NATURE_INITIAL_MISSING:-unknown}; remaining_after_repair=${NATURE_REMAINING:-unknown}; website_missing=${NATURE_WEBSITE_MISSING:-none}; website_error=${NATURE_WEBSITE_ERROR:-none}; journals=${NATURE_JOURNALS:-unknown}; sample=${NATURE_SAMPLE:-none}; error=${NATURE_ERROR:-none}; run=${RUN_URL}"
 
       - name: Detect high-priority RSC journal omissions
         id: rsc_source
@@ -347,6 +369,8 @@ jobs:
           (steps.gaps.outputs.missing_count != '0' ||
            steps.nature_source.outcome == 'failure' ||
            steps.nature_source.outputs.missing_count != '0' ||
+           steps.nature_website.outcome == 'failure' ||
+           steps.nature_website.outputs.website_missing_count != '0' ||
            steps.rsc_source.outcome == 'failure' ||
            steps.rsc_source.outputs.missing_count != '0' ||
            steps.rsc_source.outputs.initial_invalid_count != '0' ||
@@ -466,6 +490,8 @@ jobs:
         env:
           FAILED_DATES: ${{ steps.backfill.outputs.failed_dates }}
           NATURE_MISSING_DOIS: ${{ steps.nature_repair.outputs.missing_dois }}
+          NATURE_WEBSITE_MISSING: ${{ steps.nature_website.outputs.website_missing_dois }}
+          NATURE_WEBSITE_ERROR: ${{ steps.nature_website.outputs.website_error }}
           RSC_MISSING_DOIS: ${{ steps.rsc_repair.outputs.missing_sample }}
           CELL_PRESS_MISSING_DOIS: ${{ steps.cell_press_repair.outputs.missing_sample }}
           CROSSREF_MISSING_DOIS: ${{ steps.crossref_repair.outputs.missing_sample }}
@@ -473,10 +499,12 @@ jobs:
         run: |
           echo "Daily outputs still missing or invalid: $FAILED_DATES"
           echo "Direct Nature journal records still missing: $NATURE_MISSING_DOIS"
+          echo "Nature website records still missing: $NATURE_WEBSITE_MISSING"
+          echo "Nature website verification error: $NATURE_WEBSITE_ERROR"
           echo "Priority RSC journal records still missing: $RSC_MISSING_DOIS"
           echo "Priority Cell Press journal records still missing: $CELL_PRESS_MISSING_DOIS"
           echo "Fallback-journal records still missing: $CROSSREF_MISSING_DOIS"
           echo "RSS endpoints/fallbacks still unhealthy: $UNHEALTHY_FEEDS"
-          echo "::error title=RSS feed health check failed::Unhealthy feeds: ${UNHEALTHY_FEEDS:-unknown}; missing dates: ${FAILED_DATES:-none}; Nature DOI gaps: ${NATURE_MISSING_DOIS:-none}; RSC DOI gaps: ${RSC_MISSING_DOIS:-none}; Cell Press DOI gaps: ${CELL_PRESS_MISSING_DOIS:-none}; fallback DOI gaps: ${CROSSREF_MISSING_DOIS:-none}"
+          echo "::error title=RSS feed health check failed::Unhealthy feeds: ${UNHEALTHY_FEEDS:-unknown}; missing dates: ${FAILED_DATES:-none}; Nature DOI gaps: ${NATURE_MISSING_DOIS:-none}; Nature website DOI gaps: ${NATURE_WEBSITE_MISSING:-none}; Nature website error: ${NATURE_WEBSITE_ERROR:-none}; RSC DOI gaps: ${RSC_MISSING_DOIS:-none}; Cell Press DOI gaps: ${CELL_PRESS_MISSING_DOIS:-none}; fallback DOI gaps: ${CROSSREF_MISSING_DOIS:-none}"
           exit 1
 
